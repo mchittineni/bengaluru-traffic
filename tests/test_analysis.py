@@ -29,6 +29,18 @@ def test_mark_heads_finds_where_the_queue_starts():
     assert out.loc[3, "queue_segments"] == 2
 
 
+def test_analyze_exits_clearly_for_header_only_csv(tmp_path, monkeypatch):
+    src = tmp_path / "empty.csv"
+    src.write_text("timestamp,direction,seg_order,distance_m,duration_s\n")
+    output_dir = tmp_path / "out"
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(output_dir))
+    monkeypatch.setattr(sys, "argv", ["analyze.py", str(src)])
+
+    with pytest.raises(SystemExit, match="No samples in .*empty.csv"):
+        analyze.main()
+    assert not output_dir.exists()
+
+
 def test_analyze_ranks_the_planted_evening_bottleneck_first(tmp_path, monkeypatch):
     src = make_demo(tmp_path, monkeypatch, days=7)
     monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path / "out"))
