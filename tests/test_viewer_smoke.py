@@ -46,6 +46,8 @@ def page(site_url):
         page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
         page.goto(site_url)
         page.wait_for_function("document.body.dataset.state", timeout=90_000)
+        # Stop the render loop so software WebGL cannot starve interaction tests.
+        page.evaluate("() => { window.requestAnimationFrame = () => 0; }")
         yield page
         browser.close()
 
@@ -122,3 +124,14 @@ def test_uppercase_f_and_escape_work_from_the_slider(page):
     assert page.is_visible("#follow-card")
     slider.press("Escape")
     assert page.is_hidden("#follow-card")
+
+
+def test_simulation_label_is_visible_at_phone_and_desktop_widths(page):
+    assert "simulation" in page.title().lower()
+    assert page.is_visible("#sim-note")
+    page.set_viewport_size({"width": 390, "height": 844})
+    try:
+        assert page.is_visible("#sim-note")
+        assert "not live traffic" in page.text_content("#sim-note")
+    finally:
+        page.set_viewport_size({"width": 1280, "height": 800})
