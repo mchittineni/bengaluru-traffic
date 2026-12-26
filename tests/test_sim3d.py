@@ -33,6 +33,20 @@ def test_lone_vehicle_drives_at_free_flow(grid):
     assert len(sim["times"][0]) == len(sim["paths"][0]) + 1
 
 
+@pytest.mark.parametrize("departures", [[0, sim3d.END_S - 60], [sim3d.END_S - 60]])
+def test_average_counts_time_spent_on_unfinished_trips(line, departures):
+    # The last driver has only one minute to cover a kilometre on a residential road.
+    n = len(departures)
+    a = agents([0] * n, [1] * n, departures)
+    sim = sim3d.simulate(line, a, "habitual")
+    assert np.isnan(sim["arrive"][-1])
+    elapsed = 60 if n == 1 else (sim["arrive"][0] + 60) / 2
+    summary = sim3d.summarise(line, a, sim)
+    assert summary["avg_trip_min"] == pytest.approx(elapsed / 60)
+    assert summary["avg_delay_min"] == pytest.approx(elapsed / 60 - line.t0[0] * 60)
+    assert summary["finished_pct"] == 100 * (n - 1) / n
+
+
 def test_link_releases_one_vehicle_per_headway(line):
     # 10 vehicles of 5 PCU leave together onto a 500 PCU/h link: one every 36 s.
     a = agents([0] * 10, [1] * 10, [0] * 10, pcu=5)
@@ -88,6 +102,8 @@ def test_export_writes_viewer_and_report(exported):
     for name in ("index.html", "core.js", "app.js", "data.json", "report.md"):
         assert (out / name).exists(), name
     report = (out / "report.md").read_text()
+    for name in ("report.md", "index.html"):
+        assert "Trips still underway at 11:30" in (out / name).read_text(encoding="utf-8")
     for _, label, _ in sim3d.SCENARIOS:
         assert f"| {label} |" in report
 
