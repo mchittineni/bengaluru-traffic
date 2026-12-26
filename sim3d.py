@@ -187,7 +187,7 @@ def summarise(net, agents, sim):
     delay_ratio = trip / ff
     return {
         "finished_pct": 100 * finished.mean(),
-        "avg_trip_min": trip[finished].mean() / 60,
+        "avg_trip_min": trip.mean() / 60,
         "avg_delay_min": (trip - ff).mean() / 60,
         "delay_veh_h": (trip - ff).sum() * agents.pcu / 3600,
         "nbhd_veh_km": nbhd_km.sum() * agents.pcu,
@@ -297,6 +297,8 @@ def write_report(summaries, agents, args):
             f"| {r['peak_queue_pcu']:,.0f} |"
         )
     lines += [
+        "",
+        "Trips still underway at 11:30 count only the time spent so far, so the average trip time is a lower bound.",
         "",
         "## Caveats",
         "",
