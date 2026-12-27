@@ -275,6 +275,28 @@ def test_analyze_reports_no_bottleneck_when_no_segment_is_congested(tmp_path, mo
     assert (tmp_path / "out" / "heatmap_N.png").exists()
 
 
+@pytest.mark.parametrize(("baseline", "model", "comparison"), [
+    (4.0, 8.8, "peak-hour error 4.0% -> 8.8% (120% higher)"),
+    (8.0, 6.0, "peak-hour error 8.0% -> 6.0% (25% lower)"),
+    (4.0, 4.0, "peak-hour error 4.0% -> 4.0% (unchanged)"),
+    (0.0, 2.0, "peak-hour error 0.0% -> 2.0% (higher)"),
+    (float("nan"), float("nan"), "no peak-hour samples in the test days"),
+])
+def test_forecast_report_peak_error(tmp_path, monkeypatch, baseline, model, comparison):
+    monkeypatch.setattr(forecast, "OUT", str(tmp_path))
+    metrics = pd.DataFrame({
+        "horizon_min": 30, "method": ["provider", "model"], "mae_s": 12, "mape": 6.5,
+        "mape_peak": [baseline, model], "mape_congested": float("nan"), "mape_corridor": [5.0, 4.0],
+    })
+
+    forecast.write_report(metrics, 28, 2, "demo.csv", "synthetic", {}, (100, 100))
+
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert f"**30 min ahead:** {comparison}; whole-corridor error 5.0% -> 4.0%." in report
+    assert "| no data | 4.0% |" in report
+    assert "nan" not in report.lower()
+
+
 def test_forecast_horizons_follow_the_sample_interval(monkeypatch):
     assert forecast.horizons() == [15, 30, 60]
     monkeypatch.setattr(config, "INTERVAL_MINUTES", 30)

@@ -314,6 +314,25 @@ def plot_example(example, names):
     plt.close(fig)
 
 
+def format_error(value, *, seconds=False):
+    if pd.isna(value):
+        return "no data"
+    return f"{value:.0f}" if seconds else f"{value:.1f}%"
+
+
+def peak_comparison(baseline, model):
+    if pd.isna(baseline) or pd.isna(model):
+        return "no peak-hour samples in the test days"
+    if model == baseline:
+        change = "unchanged"
+    elif baseline == 0:
+        change = "higher"
+    else:
+        direction = "higher" if model > baseline else "lower"
+        change = f"{100 * abs(model - baseline) / baseline:.0f}% {direction}"
+    return f"peak-hour error {baseline:.1f}% -> {model:.1f}% ({change})"
+
+
 def write_report(m, n_days, test_days, source, rain_source, rain_notes, coverage, dates=()):
     received, expected = coverage
     share = f" ({received / expected:.1%})" if expected else ""
@@ -344,8 +363,9 @@ def write_report(m, n_days, test_days, source, rain_source, rain_notes, coverage
     ]
     for r in m.itertuples():
         bold = "**" if r.method == "model" else ""
-        lines.append(f"| {r.horizon_min} min | {bold}{r.method}{bold} | {r.mae_s:.0f} | {r.mape:.1f}% "
-                     f"| {r.mape_peak:.1f}% | {r.mape_congested:.1f}% | {r.mape_corridor:.1f}% |")
+        lines.append(f"| {r.horizon_min} min | {bold}{r.method}{bold} | {format_error(r.mae_s, seconds=True)} "
+                     f"| {format_error(r.mape)} | {format_error(r.mape_peak)} | {format_error(r.mape_congested)} "
+                     f"| {format_error(r.mape_corridor)} |")
     for baseline, title in (("now", "live-traffic baseline"), ("provider", "provider's own forecast")):
         if baseline not in set(m.method):
             continue
@@ -356,9 +376,9 @@ def write_report(m, n_days, test_days, source, rain_source, rain_notes, coverage
                 lines.append(f"- **{h} min ahead:** no {baseline} estimates logged for this horizon.")
                 continue
             base, mod = base.iloc[0], m[(m.horizon_min == h) & (m.method == "model")].iloc[0]
-            lines.append(f"- **{h} min ahead:** peak-hour error {base.mape_peak:.1f}% -> {mod.mape_peak:.1f}% "
-                         f"({100 * (1 - mod.mape_peak / base.mape_peak):.0f}% lower); "
-                         f"whole-corridor error {base.mape_corridor:.1f}% -> {mod.mape_corridor:.1f}%.")
+            peak = peak_comparison(base.mape_peak, mod.mape_peak)
+            lines.append(f"- **{h} min ahead:** {peak}; whole-corridor error "
+                         f"{format_error(base.mape_corridor)} -> {format_error(mod.mape_corridor)}.")
     lines += [
         "",
         "## Notes",
