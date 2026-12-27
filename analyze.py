@@ -111,10 +111,14 @@ def heatmaps(df):
             plt.close(fig)
 
         dates = sorted(dd.date.unique())
+        # Keep gaps blank instead of shifting later samples onto an earlier segment or time.
+        segments = sorted(dd.seg_order.unique())
+        bins = sorted(dd.bin.unique())
         fig, axes = plt.subplots(len(dates), 1, figsize=(12, 2.2 * len(dates)), squeeze=False)
         for ax, day in zip(axes[:, 0], dates):
             p = dd[dd.date == day].pivot_table(index="seg_order", columns="bin",
                                                values="speed_kmph", aggfunc="median")
+            p = p.reindex(index=segments, columns=bins)
             plot_heatmap(ax, p, names, f"{day:%a %d %b}")
         fig.tight_layout()
         paths[f"daily_{d}"] = os.path.join(config.OUTPUT_DIR, f"daily_{d}.png")

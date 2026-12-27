@@ -41,6 +41,27 @@ def test_karnataka_holiday_is_excluded_from_workday_analysis(tmp_path, monkeypat
     assert "Holidays and local closures in the data: 2026-10-21" in report
 
 
+def test_daily_heatmaps_keep_missing_segments_and_times_in_place(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+    days = [pd.Timestamp("2026-10-24"), pd.Timestamp("2026-10-25")]
+    rows = [{"direction": "N", "date": day, "weekday": False, "seg_order": order,
+             "segment": f"Segment {order}", "bin": time, "speed_kmph": order * 10 + minute}
+            for day in days for order in (4, 2, 3)
+            for minute, time in enumerate(("08:45", "09:00", "09:15"))
+            if day == days[0] or (order != 3 and time != "09:00")]
+
+    panels = []
+    monkeypatch.setattr(analyze, "plot_heatmap", lambda ax, pivot, names, title: panels.append(pivot))
+    analyze.heatmaps(pd.DataFrame(rows))
+
+    full, partial = panels
+    assert list(partial.index) == list(full.index) == [2, 3, 4]
+    assert list(partial.columns) == list(full.columns) == ["08:45", "09:00", "09:15"]
+    assert partial.loc[3].isna().all()
+    assert partial["09:00"].isna().all()
+    assert partial.loc[4, "09:15"] == full.loc[4, "09:15"] == 42
+
+
 def test_forecast_uses_the_same_workdays_for_target_features_and_profile(monkeypatch):
     monkeypatch.setitem(config.WORKDAY_OVERRIDES, "2026-10-23", False)
     dates = ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24"]
