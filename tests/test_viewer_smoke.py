@@ -50,10 +50,16 @@ def page(site_url, browser):
     page.problems = []
     page.on("pageerror", lambda e: page.problems.append(f"page error: {e}"))
     page.on("console", lambda m: m.type == "error" and page.problems.append(f"console: {m.text}"))
+    # Software WebGL is slow, and clicks wait behind every frame already requested. Set the
+    # limit before the page loads: two frames after "ready" still catch rendering errors.
+    page.add_init_script("""(() => {
+        const raf = window.requestAnimationFrame.bind(window);
+        let left = 2;
+        window.requestAnimationFrame = (callback) =>
+            document.body?.dataset.state === "ready" && left-- <= 0 ? 0 : raf(callback);
+    })()""")
     page.goto(site_url)
     page.locator("body[data-state]").wait_for(timeout=90_000)
-    # Stop the render loop so software WebGL cannot starve interaction tests.
-    page.evaluate("() => { window.requestAnimationFrame = () => 0; }")
     yield page
     page.close()
 
