@@ -161,7 +161,8 @@ def ranking(df):
             heads = pd.concat(episodes)
             onsets = sorted(episode.bin.iloc[0] for episode in episodes)
             ends = sorted(episode.bin.iloc[-1] for episode in episodes)
-            typical_delay = g[g.bin.isin(heads.bin)].groupby("bin").delay_s.median()
+            peaks = pd.concat([episode.nlargest(1, "delay_s") for episode in episodes])
+            peak_times = sorted(peaks.bin)
             rows.append({
                 "direction": d,
                 "segment": f"{order}. {name}",
@@ -171,8 +172,8 @@ def ranking(df):
                 "typical_onset": onsets[len(onsets) // 2],
                 "typical_clearance": ends[len(ends) // 2],
                 "max_queue_segments": int(heads.queue_segments.max()),
-                "peak_delay_min": typical_delay.max() / 60,
-                "peak_at": typical_delay.idxmax(),
+                "peak_delay_min": peaks.delay_s.median() / 60,
+                "peak_at": peak_times[len(peak_times) // 2],
                 "at_corridor_end": order == len(config.segments(d)),
             })
     return pd.DataFrame(rows).sort_values("head_min_per_day", ascending=False) if rows else pd.DataFrame()
@@ -194,6 +195,8 @@ def report(df, rank, paths):
         "A head is where the queue starts: the segment is congested but the next one downstream is not.",
         f"An episode needs at least {config.MIN_EPISODE_SAMPLES} head samples. Gaps of up to one "
         "sample are joined. Episodes are ranked by their start time, before noon or from noon onward.",
+        "Peak delay per traveller is the median of the largest delay in each episode. "
+        "Peak at is the median time of those peaks, using the later middle sample for an even count.",
         "",
         "| Rank | Direction | Segment | Period | Estimated head time (min/day) | Days | Onset | Clearance "
         "| Longest queue (segments) | Peak delay per traveller | Peak at |",

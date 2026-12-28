@@ -137,6 +137,34 @@ def test_ranking_filters_flickers_and_keeps_morning_and_evening_separate(tmp_pat
     assert periods.head_min_per_day.to_dict() == {"Morning": 45.0, "Afternoon/evening": 60.0}
     report = Path(analyze.report(frame, ranked, {})).read_text(encoding="utf-8")
     assert "3 head samples" in report
+    assert "median of the largest delay in each episode" in report
+
+
+def test_peak_delay_ignores_days_without_a_queue():
+    rows = []
+    for i, day in enumerate(pd.bdate_range("2026-11-02", periods=18)):
+        times = pd.date_range(day + pd.Timedelta(hours=9), periods=3, freq="15min")
+        delays = [180, 540, 240] if i == 0 else [12, 0, 6]
+        for time, delay in zip(times, delays):
+            rows.append({"timestamp": time, "date": day.date(), "bin": time.strftime("%H:%M"),
+                         "weekday": True, "direction": "N", "seg_order": 2, "segment": "Rare queue",
+                         "is_head": i == 0, "queue_segments": int(i == 0), "delay_s": delay})
+
+    row = analyze.ranking(pd.DataFrame(rows)).iloc[0]
+    assert row.days_active == "1/18"
+    assert row.peak_delay_min == 9
+    assert row.peak_at == "09:15"
+
+
+def test_peak_delay_takes_one_maximum_per_episode():
+    times = pd.date_range("2026-11-02 08:00", periods=9, freq="15min")
+    frame = pd.DataFrame({"timestamp": times, "date": times.date, "bin": times.strftime("%H:%M"),
+                          "weekday": True, "direction": "N", "seg_order": 2, "segment": "Two queues",
+                          "is_head": [True] * 3 + [False] * 2 + [True] * 4,
+                          "queue_segments": 1, "delay_s": [60, 240, 120, 0, 0, 120, 480, 90, 60]})
+
+    row = analyze.ranking(frame).iloc[0]
+    assert row.peak_delay_min == 6
 
 
 def test_ranking_keeps_an_episode_that_crosses_noon(monkeypatch):
