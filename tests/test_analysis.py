@@ -1,6 +1,7 @@
 """Analysis and forecast, end to end on synthetic data with known, planted bottlenecks."""
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,7 @@ import demo_data
 import fetch_weather
 import forecast
 from providers import CSV_FIELDS
+from traffic_calendar import is_holiday, is_workday
 
 
 def make_demo(tmp_path, monkeypatch, days):
@@ -40,6 +42,26 @@ def test_karnataka_holiday_is_excluded_from_workday_analysis(tmp_path, monkeypat
     assert set(analyze.heatmaps(holiday)) == {"daily_N"}
     report = Path(analyze.report(samples, analyze.ranking(samples), {})).read_text(encoding="utf-8")
     assert "Holidays and local closures in the data: 2026-10-21" in report
+
+
+@pytest.mark.parametrize("day, workday", [
+    ("2027-03-23", True),
+    ("2027-04-15", True),
+    ("2027-04-19", True),
+    ("2027-05-20", True),
+    ("2027-08-25", True),
+    ("2027-09-29", False),
+    ("2027-10-15", False),
+    ("2027-10-28", False),
+    ("2027-10-29", True),
+    ("2027-11-16", False),
+])
+def test_karnataka_2027_workdays(day, workday):
+    assert is_workday(date.fromisoformat(day)) is workday
+
+
+def test_karnataka_2027_includes_holidays_on_weekends():
+    assert is_holiday(date(2027, 4, 18))  # Mahaveer Jayanthi, listed in Note 1.
 
 
 def test_daily_heatmaps_keep_missing_segments_and_times_in_place(tmp_path, monkeypatch):

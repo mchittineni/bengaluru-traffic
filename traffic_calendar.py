@@ -15,11 +15,22 @@ _KARNATAKA_2026 = frozenset({
     "2026-11-01", "2026-11-08", "2026-11-10", "2026-11-27", "2026-12-25",
 })
 
+# Karnataka's general holidays in DPAR 12 HHL 2026, Notification I and the weekend dates in Note 1.
+_KARNATAKA_2027 = frozenset({
+    "2027-01-15", "2027-01-26", "2027-03-06", "2027-03-10", "2027-03-26",
+    "2027-04-07", "2027-04-14", "2027-04-18", "2027-05-01", "2027-05-09",
+    "2027-05-17", "2027-06-16", "2027-08-15", "2027-09-04", "2027-09-29",
+    "2027-10-02", "2027-10-09", "2027-10-10", "2027-10-15", "2027-10-28",
+    "2027-10-30", "2027-11-01", "2027-11-16", "2027-12-25",
+})
+
 
 @cache
 def _holiday_dates(year):
     if year == 2026:
         return _KARNATAKA_2026
+    if year == 2027:
+        return _KARNATAKA_2027
     return frozenset(day.isoformat() for day in India(subdiv="KA", years=year))
 
 

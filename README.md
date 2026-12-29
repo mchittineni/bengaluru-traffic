@@ -91,6 +91,8 @@ across the unique traffic timestamps. Timestamps without an offset are treated a
 The analysis uses workdays for its typical heatmaps and bottleneck ranking. The forecast groups
 public holidays with weekends in its travel-time profile and reports the holidays it found.
 The 2026 calendar follows [Karnataka notification DPAR 16 HHL 2025](https://chhedaconsultancyservices.com/wp-content/uploads/2026/02/Karnataka-Holiday-List-2026_compressed.pdf#page=3).
+The 2027 calendar follows [Karnataka notification DPAR 12 HHL 2026](https://sgcservicesblog.com/wp-content/uploads/2026/11/Karnataka-Notification-Holiday-List-2027.pdf#page=1),
+including the weekend holidays in Note 1 of Notification I.
 Other years use the `holidays` package's Karnataka calendar. Review those dates against the
 relevant notification, and set `WORKDAY_OVERRIDES` in `config.py` for local closures or
 exceptional workdays. To include a holiday in synthetic data, use
