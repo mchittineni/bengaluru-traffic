@@ -5,7 +5,9 @@ import io
 import json
 from datetime import datetime
 
+import boto3
 import pytest
+from botocore.exceptions import ReadTimeoutError
 
 import collector
 import config
@@ -53,6 +55,57 @@ def test_route_dispatches_on_provider(monkeypatch):
     assert providers.route((1, 2), (3, 4))[0] == "google"
     monkeypatch.setattr(config, "PROVIDER", "aws")
     assert providers.route((1, 2), (3, 4))[0] == "aws"
+
+
+def test_aws_route_client_bounds_timeouts(monkeypatch):
+    clients = []
+    create_client = boto3.client
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    monkeypatch.setenv("AWS_REGION", config.AWS_REGION)
+    monkeypatch.setattr(providers, "_geo", None)
+
+    def client(*args, **kwargs):
+        geo = create_client(*args, **kwargs)
+        clients.append(geo)
+        monkeypatch.setattr(geo, "calculate_routes", lambda **kw: {
+            "Routes": [{"Summary": {"Distance": 1500, "Duration": 240}}]})
+        return geo
+
+    monkeypatch.setattr(boto3, "client", client)
+    assert providers.aws_route((1, 2), (3, 4)) == (1500, 240, None)
+    assert providers.aws_route((3, 4), (1, 2)) == (1500, 240, None)
+    (geo,) = clients
+    assert geo.meta.config.connect_timeout == 2
+    assert geo.meta.config.read_timeout == 4
+    assert geo.meta.config.retries == {"mode": "standard", "total_max_attempts": 2}
+
+
+def test_lambda_saves_other_segments_when_one_aws_lookup_times_out(monkeypatch, capsys):
+    origin, dest = config.segments(config.DIRECTIONS[0])[0][2:]
+    puts = []
+
+    class Geo:
+        def calculate_routes(self, **kwargs):
+            if kwargs["Origin"] == [origin[1], origin[0]] and kwargs["Destination"] == [dest[1], dest[0]]:
+                raise ReadTimeoutError(endpoint_url="https://example.invalid")
+            return {"Routes": [{"Summary": {"Distance": 1500, "Duration": 240}}]}
+
+    monkeypatch.setattr(providers, "_geo", Geo())
+    monkeypatch.setattr(config, "PROVIDER", "aws")
+    monkeypatch.setattr(providers, "rain", lambda now: [None] * len(providers.RAIN_FIELDS))
+    monkeypatch.setattr(lambda_function.s3, "put_object", lambda **kwargs: puts.append(kwargs))
+    monkeypatch.setenv("BUCKET", "test-bucket")
+
+    result = lambda_function.handler({}, None)
+
+    assert result["segments"] == 13
+    (put,) = puts
+    header, *rows = csv.reader(io.StringIO(put["Body"].decode()))
+    assert header == providers.CSV_FIELDS
+    assert len(rows) == 13
+    assert not any(row[1:3] == [config.DIRECTIONS[0], "1"] for row in rows)
+    assert "Read timeout" in capsys.readouterr().err
 
 
 def test_google_route_parses_durations_and_requests_departure(monkeypatch):

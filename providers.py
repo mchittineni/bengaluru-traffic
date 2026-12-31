@@ -31,7 +31,19 @@ def aws_route(origin, dest, depart=None):
     global _geo
     if _geo is None:
         import boto3
-        _geo = boto3.client("geo-routes", region_name=os.environ.get("AWS_REGION", config.AWS_REGION))
+        from botocore.config import Config
+
+        # With 14 segments, 8 workers and 3 lookups per segment, two waves of
+        # socket timeouts cost about 2 * 3 * (2 * (2 + 4) + 1) = 78 seconds
+        # (connect + read, two attempts, up to 1s retry backoff). The rain
+        # lookup takes up to 20s more, leaving room to save the sample before
+        # Lambda's 120s timeout. These are socket timeouts, not total deadlines.
+        _geo = boto3.client(
+            "geo-routes",
+            region_name=os.environ.get("AWS_REGION", config.AWS_REGION),
+            config=Config(connect_timeout=2, read_timeout=4,
+                          retries={"total_max_attempts": 2, "mode": "standard"}),
+        )
     when = {"DepartureTime": depart.isoformat()} if depart else {"DepartNow": True}
     r = _geo.calculate_routes(
         Origin=[origin[1], origin[0]],          # Amazon Location uses [lng, lat]
