@@ -1,4 +1,4 @@
-# Weekly dependency update PRs; CI runs the full test suite on each one.
+# Grouped dependency update PRs; CI runs the full test suite on each one.
 version: 2
 updates:
   - package-ecosystem: pip
