@@ -26,6 +26,8 @@ import config
 from traffic_calendar import holiday_summary, is_workday
 
 DIR_LABEL = {"N": "Silk Board -> KR Puram", "S": "KR Puram -> Silk Board"}
+MIN_RAIN_WET_DAYS = 3
+MIN_RAIN_WET_SAMPLES = 5
 
 
 def load(path):
@@ -179,6 +181,88 @@ def ranking(df):
     return pd.DataFrame(rows).sort_values("head_min_per_day", ascending=False) if rows else pd.DataFrame()
 
 
+def rain_comparison(df):
+    """Compare each wet travel time with its matched dry group, then summarize by segment."""
+    segment_keys = ["direction", "seg_order", "segment"]
+    match_keys = [*segment_keys, "weekday", "bin"]
+    samples = scheduled_samples(df)
+    counts = {
+        "scheduled": len(samples),
+        "missing_rain": len(samples),
+        "invalid_duration": 0,
+        "wet": 0,
+        "unmatched_wet": 0,
+        "omitted_segments": samples.groupby(segment_keys).ngroups,
+    }
+    columns = [*segment_keys, "extra_min", "extra_pct", "wet_days", "wet_samples"]
+    if "precip_mm" not in samples:
+        return pd.DataFrame(columns=columns), counts
+
+    rain = pd.to_numeric(samples.precip_mm, errors="coerce")
+    known_rain = (rain.ge(0) & rain.lt(float("inf"))).fillna(False)
+    counts["missing_rain"] = int((~known_rain).sum())
+    if not known_rain.any():
+        return pd.DataFrame(columns=columns), counts
+
+    duration = pd.to_numeric(samples.duration_s, errors="coerce")
+    valid_duration = (duration.gt(0) & duration.lt(float("inf"))).fillna(False)
+    counts["invalid_duration"] = int((known_rain & ~valid_duration).sum())
+    valid = samples.loc[known_rain & valid_duration, [*match_keys, "date"]].assign(
+        precip_mm=rain, duration_s=duration,
+    )
+    dry = valid[valid.precip_mm.eq(0)].groupby(match_keys)["duration_s"].median().rename("dry_s")
+    wet = valid[valid.precip_mm.gt(0)]
+    counts["wet"] = len(wet)
+    matched = wet.join(dry, on=match_keys)
+    counts["unmatched_wet"] = int(matched.dry_s.isna().sum())
+    matched = matched.dropna(subset=["dry_s"]).copy()
+    matched["extra_min"] = (matched.duration_s - matched.dry_s) / 60
+    matched["extra_pct"] = (matched.duration_s - matched.dry_s) / matched.dry_s * 100
+    result = matched.groupby(segment_keys).agg(
+        extra_min=("extra_min", "median"), extra_pct=("extra_pct", "median"),
+        wet_days=("date", "nunique"), wet_samples=("date", "size"),
+    ).reset_index()
+    result = result[(result.wet_days >= MIN_RAIN_WET_DAYS) & (result.wet_samples >= MIN_RAIN_WET_SAMPLES)]
+    counts["omitted_segments"] -= len(result)
+    return result.sort_values(["extra_min", *segment_keys], ascending=[False, True, True, True]), counts
+
+
+def rain_report(df):
+    ranked, counts = rain_comparison(df)
+    lines = ["## Rain", ""]
+    if counts["missing_rain"] == counts["scheduled"]:
+        return lines + [
+            f"No valid observed rain values in the {counts['scheduled']} scheduled samples "
+            f"({counts['missing_rain']} missing or invalid). Missing or invalid rain is not counted as dry.",
+        ]
+    lines += [
+        "Wet = observed precipitation above zero; dry = exactly zero. Each wet sample is compared with the median "
+        "dry travel time for the same segment, direction, day type (workday or non-workday) and time bin. "
+        "Only positive, finite travel times are used. The table shows the median per-sample difference in minutes "
+        "and percent, not a causal estimate: rain is not necessarily the only cause.",
+        "",
+        f"Showing segments with at least {MIN_RAIN_WET_DAYS} matched wet days and {MIN_RAIN_WET_SAMPLES} matched "
+        f"wet samples; {counts['omitted_segments']} direction/segment groups omitted for insufficient matches.",
+        f"Of {counts['scheduled']} scheduled samples, {counts['missing_rain']} had missing or invalid rain and "
+        f"{counts['invalid_duration']} had known rain but invalid travel time. "
+        f"{counts['unmatched_wet']} of {counts['wet']} valid wet samples had no matching dry observation.",
+        "",
+    ]
+    if ranked.empty:
+        return lines + ["No segments met the minimum for a wet/dry comparison."]
+    lines += [
+        "| Direction | Segment | Median extra time (min) | Median extra time (%) | Matched wet days | "
+        "Matched wet samples |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in ranked.itertuples():
+        lines.append(
+            f"| {DIR_LABEL.get(r.direction, r.direction)} | {r.seg_order}. {r.segment} | {r.extra_min:.1f} min | "
+            f"{r.extra_pct:.1f}% | {r.wet_days} | {r.wet_samples} |"
+        )
+    return lines
+
+
 def report(df, rank, paths):
     days = sorted(df.date.unique())
     lines = [
@@ -236,6 +320,8 @@ def report(df, rank, paths):
         "| Direction | Segment | Received | Expected | Coverage |",
         "|---|---|---|---|---|",
         *covered,
+        "",
+        *rain_report(df),
         "",
         "## How to read this",
         "",

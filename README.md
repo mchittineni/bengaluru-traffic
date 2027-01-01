@@ -65,7 +65,7 @@ For Google:
 | `lambda_function.py`, `aws/main.tf` | AWS Lambda collector + Terraform |
 | `fetch_s3.py` | Merge S3 samples into `data/travel_times.csv` |
 | `fetch_weather.py` | Backfill observed rain for older data |
-| `analyze.py` | Heatmaps + ranked bottleneck heads -> `output/` |
+| `analyze.py` | Heatmaps, ranked bottleneck heads and matched wet/dry comparison -> `output/` |
 | `demo_data.py` | Synthetic data for testing (`--days 56` for forecasting) |
 | `forecast.py` | 15/30/60-min travel-time forecast vs live-traffic and profile baselines -> `output/forecast/` |
 | `fetch_network.py`, `routing_sim.py` | OSM road network; Waze-style vs coordinated routing simulation -> `output/routing/` |
@@ -73,6 +73,22 @@ For Google:
 | `.github/workflows/sim3d.yml` | Runs `sim3d.py` on GitHub Actions; publishes the viewer as an artifact and on GitHub Pages |
 | `tests/` | pytest suite (Python), `tests/viewer/` node:test suite (viewer data code) |
 | `.github/workflows/ci.yml` | Lint, tests with coverage, viewer tests, Terraform checks on every PR |
+
+## Rain comparison
+
+The **Rain** section of `output/bottleneck_report.md` compares scheduled wet samples
+(observed `precip_mm > 0`) with the median dry travel time (`precip_mm = 0`)
+for the same segment, direction, day type (workday or non-workday) and time bin.
+Missing or invalid rain is not dry; non-positive or invalid travel times and wet
+samples without a matching dry observation are excluded. Like the rest of the
+analysis, repeated samples within a scheduled slot count only once (the latest).
+
+For each segment the report gives the median per-sample difference in minutes and
+percent, ordered by extra minutes, and the number of matched wet days and samples.
+At least 3 matched wet days and 5 matched wet samples are required. The report
+counts omitted groups and missing/unmatched samples and gives a short note when
+rain observations are unavailable. This is an observational comparison, not
+proof that rain alone caused the delay; synthetic demo results are illustrative.
 
 ## Forecast
 
