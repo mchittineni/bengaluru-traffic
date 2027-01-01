@@ -256,6 +256,139 @@ def test_analyze_ranks_the_planted_evening_bottleneck_first(tmp_path, monkeypatc
     assert (tmp_path / "out" / "heatmap_N.png").exists()
 
 
+def rain_sample(day, time, seconds, precip, direction="N", order=1, name="Example"):
+    timestamp = pd.Timestamp(f"{day} {time}")
+    return {
+        "timestamp": timestamp, "date": timestamp.date(), "weekday": is_workday(timestamp.date()),
+        "bin": timestamp.floor(f"{config.INTERVAL_MINUTES}min").strftime("%H:%M"),
+        "direction": direction, "seg_order": order, "segment": name,
+        "distance_m": 300, "duration_s": seconds, "precip_mm": precip,
+    }
+
+
+def test_rain_comparison_matches_time_day_type_and_segment_then_reports_known_delay(tmp_path, monkeypatch):
+    rows = []
+    for day, morning, evening in [("2026-11-02", 60, 240), ("2026-11-03", 180, 480)]:
+        rows += [rain_sample(day, "09:00", morning, 0), rain_sample(day, "18:00", evening, 0)]
+        rows += [rain_sample(day, time, 240, 0, "S") for time in ("09:00", "18:00")]
+    # Same wet delay over two very different dry profiles; the per-sample
+    # percent is 100% in the morning and 33.3% in the evening.
+    for day in ("2026-11-04", "2026-11-05", "2026-11-06"):
+        rows.append(rain_sample(day, "09:00", 240, 1))
+        if day != "2026-11-06":
+            rows.append(rain_sample(day, "18:00", 480, 1))
+        rows += [rain_sample(day, time, 180, 1, "S") for time in ("09:00", "18:00")]
+    rows += [
+        rain_sample("2026-11-07", "09:00", 900, 0),  # Non-workday.
+        rain_sample("2026-11-02", "10:00", 900, 0),  # Another time bin.
+        rain_sample("2026-11-02", "09:00", 900, 0, order=2),  # Another segment.
+        rain_sample("2026-11-09", "09:00", 900, 0, name="Other name"),
+        rain_sample("2026-11-06", "04:00", 900, 1),  # Outside the collection window.
+        rain_sample("2026-11-04", "09:01", 240, 1),  # Duplicate slot.
+    ]
+    source = tmp_path / "rain.csv"
+    pd.DataFrame(rows).to_csv(source, index=False)
+    df = analyze.load(source)
+    ranked, counts = analyze.rain_comparison(df)
+    assert ranked.direction.tolist() == ["N", "S"]
+    assert ranked.extra_min.tolist() == [2, -1]
+    assert ranked.extra_pct.tolist() == pytest.approx([100, -25])
+    assert ranked.wet_days.tolist() == [3, 3]
+    assert ranked.wet_samples.tolist() == [5, 6]
+    assert counts["wet"] == 11
+    assert counts["omitted_segments"] == 2
+
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+    report = Path(analyze.report(df, pd.DataFrame(), {})).read_text()
+    assert "## Rain" in report
+    assert "| Silk Board -> KR Puram | 1. Example | 2.0 min | 100.0% | 3 | 5 |" in report
+    assert "| KR Puram -> Silk Board | 1. Example | -1.0 min | -25.0% | 3 | 6 |" in report
+    assert "rain is not necessarily the only cause" in report
+
+
+def test_rain_comparison_requires_matched_days_and_samples_and_excludes_invalid_values():
+    rows = []
+    days = ("2026-11-04", "2026-11-05", "2026-11-06")
+    times = ("09:00", "09:15", "09:30")
+    for order in (1, 2, 3):
+        rows += [rain_sample("2026-11-02", time, 120, 0, order=order) for time in times]
+    for day in days:
+        rows += [rain_sample(day, time, 180, 1, order=1) for time in times[:2]]
+    # Six samples but only two days; four samples but three days.
+    for day in days[:2]:
+        rows += [rain_sample(day, time, 180, 1, order=2) for time in times]
+    for day in days:
+        rows.append(rain_sample(day, "09:00", 180, 1, order=3))
+    rows.append(rain_sample(days[0], "09:15", 180, 1, order=3))
+    rows += [
+        rain_sample(days[0], "11:00", 180, 1),  # No dry observation at 11:00.
+        rain_sample("2026-11-07", "09:00", 180, 1),  # No non-workday dry observation.
+        rain_sample("2026-11-02", "09:00", 999, 0, order=4),
+        rain_sample(days[0], "10:00", 180, 1, order=4),
+        rain_sample("2026-11-03", "09:00", 999, None),
+        rain_sample("2026-11-03", "09:15", 999, -1),
+        rain_sample("2026-11-03", "09:30", 999, float("inf")),
+        rain_sample("2026-11-03", "09:45", 999, "unknown"),
+        rain_sample("2026-11-03", "10:00", 0, 0),
+        rain_sample("2026-11-03", "10:15", -1, 1),
+        rain_sample("2026-11-03", "10:30", float("inf"), 1),
+        rain_sample("2026-11-03", "10:45", float("nan"), 0),
+    ]
+    # A forecast must never be used as observed rain.
+    frame = pd.DataFrame(rows).assign(precip_fc_30_mm=0)
+    before = frame.copy(deep=True)
+    ranked, counts = analyze.rain_comparison(frame)
+    assert ranked.seg_order.tolist() == [1]
+    assert ranked.wet_samples.tolist() == [6]
+    assert ranked.wet_days.tolist() == [3]
+    assert ranked.extra_min.tolist() == [1]
+    assert ranked.extra_pct.tolist() == [50]
+    assert counts["missing_rain"] == 4
+    assert counts["invalid_duration"] == 4
+    assert counts["wet"] == 19
+    assert counts["unmatched_wet"] == 3
+    assert counts["omitted_segments"] == 3
+    pd.testing.assert_frame_equal(frame, before)
+    report = "\n".join(analyze.rain_report(frame))
+    assert "3 direction/segment groups omitted" in report
+    assert "4 had missing or invalid rain" in report
+    assert "3 of 19 valid wet samples had no matching dry observation" in report
+
+
+@pytest.mark.parametrize("dtype", ["Float64", "Int64"])
+def test_rain_comparison_counts_nullable_missing_values(dtype):
+    frame = pd.DataFrame([
+        rain_sample("2026-11-02", "09:00", 120, pd.NA),
+        rain_sample("2026-11-02", "09:15", pd.NA, 0),
+        rain_sample("2026-11-02", "09:30", pd.NA, 1),
+        rain_sample("2026-11-03", "09:00", 180, 1),
+    ]).astype({"precip_mm": dtype, "duration_s": dtype})
+    ranked, counts = analyze.rain_comparison(frame)
+    assert ranked.empty
+    assert counts["missing_rain"] == 1
+    assert counts["invalid_duration"] == 2
+    assert counts["wet"] == 1
+    assert counts["unmatched_wet"] == 1
+
+    frame["precip_mm"] = pd.Series(pd.NA, index=frame.index, dtype=dtype)
+    ranked, counts = analyze.rain_comparison(frame)
+    assert ranked.empty
+    assert counts["missing_rain"] == 4
+    assert "4 missing or invalid" in "\n".join(analyze.rain_report(frame))
+
+
+@pytest.mark.parametrize("rain", [None, 0])
+def test_rain_comparison_has_a_short_note_without_wet_data(rain):
+    frame = pd.DataFrame([rain_sample("2026-11-02", "09:00", 120, rain)])
+    for df in (frame, frame.drop(columns="precip_mm")):
+        ranked, _ = analyze.rain_comparison(df)
+        assert ranked.empty
+        report = "\n".join(analyze.rain_report(df))
+        assert "## Rain" in report
+        assert "No valid observed rain values" in report or "No segments met the minimum" in report
+        assert "| Direction |" not in report
+
+
 def test_load_rain_fills_weather_gaps_without_replacing_logged_values(tmp_path, monkeypatch):
     times = pd.date_range("2026-11-02 09:00", periods=4, freq="15min", tz="Asia/Kolkata")
     samples = pd.DataFrame({
