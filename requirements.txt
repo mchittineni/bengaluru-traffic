@@ -1,6 +1,6 @@
 # Runtime dependencies. Upper bounds stop a new major version from changing results silently;
 # Dependabot proposes upgrades and CI runs the test suite against them.
-boto3>=1.45.9,<2      # geo-routes (Amazon Location routes v2) client
+boto3>=1.45.10,<2      # geo-routes (Amazon Location routes v2) client
 filelock>=4.7.0,<5    # shared lock for the collector and S3 CSV merge
 holidays>=0.111,<1    # Karnataka public holidays outside the verified 2026 and 2027 calendars
 joblib>=1.6.0,<2
