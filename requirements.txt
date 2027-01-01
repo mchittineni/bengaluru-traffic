@@ -1,13 +1,13 @@
 # Runtime dependencies. Upper bounds stop a new major version from changing results silently;
 # Dependabot proposes upgrades and CI runs the test suite against them.
-boto3>=1.44.13,<2      # geo-routes (Amazon Location routes v2) client
+boto3>=1.45.9,<2      # geo-routes (Amazon Location routes v2) client
 filelock>=4.7.0,<5    # shared lock for the collector and S3 CSV merge
 holidays>=0.111,<1    # Karnataka public holidays outside the verified 2026 and 2027 calendars
 joblib>=1.6.0,<2
 matplotlib>=3.11.2,<4
 networkx>=3.7,<4
-numpy>=2.5.5,<3
+numpy>=2.6.0,<3
 osmnx>=2.2.0,<3          # 2.x graph_from_bbox((west, south, east, north)) signature
-pandas>=3.1.1,<4
-scikit-learn>=1.9.1,<2
+pandas>=3.1.2,<4
+scikit-learn>=1.10.0,<2
 scipy>=1.18.1,<2
