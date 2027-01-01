@@ -155,7 +155,7 @@ terraform -chdir=aws fmt -check && terraform -chdir=aws validate
 The browser smoke test is opt-in: `pip install playwright && playwright install chromium`, run
 `sim3d.py`, then `pytest -m browser`. CI (`.github/workflows/ci.yml`) runs everything above on every
 pull request; the 3D simulation workflow also runs the browser test before publishing the viewer.
-Dependabot opens weekly update PRs for Python packages and GitHub Actions.
+Dependabot opens grouped update PRs: monthly for Python packages and Terraform providers, twice a year for GitHub Actions.
 
 The viewer (`viewer/`) is plain static files with no build step: `core.js` holds the data decoding
 and is unit tested, `app.js` the map and controls. External scripts are version-pinned with
