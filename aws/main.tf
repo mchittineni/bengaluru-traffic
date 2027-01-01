@@ -7,7 +7,7 @@ terraform {
     # Keep each version on its own line: Dependabot cannot update it otherwise.
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.70"
+      version = "~> 6.75"
     }
     archive = {
       source  = "hashicorp/archive"
