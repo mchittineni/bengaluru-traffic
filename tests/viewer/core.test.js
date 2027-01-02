@@ -97,3 +97,36 @@ test("roadColor bands speed bytes", () => {
   assert.deepEqual(core.roadColor(100).slice(0, 3), core.ROAD.slow);
   assert.deepEqual(core.roadColor(50).slice(0, 3), core.ROAD.jam);
 });
+
+const rules = ["habitual", "waze", "coordinated"];
+
+test("readLink reads a routing rule and time, including both ends of the simulation", () => {
+  assert.deepEqual(core.readLink("#rule=habitual&time=09:15", rules), { rule: "habitual", time: 8100 });
+  assert.deepEqual(core.readLink("#rule=coordinated&time=07:00", rules), { rule: "coordinated", time: 0 });
+  assert.deepEqual(core.readLink("#time=11:30", rules), { time: 16200 });
+  assert.deepEqual(core.readLink("#rule=waze", rules), { rule: "waze" });
+  assert.deepEqual(core.readLink("#rule=habitual&time=09%3A15", rules), { rule: "habitual", time: 8100 });
+});
+
+test("readLink ignores missing, invalid and out-of-range values independently", () => {
+  for (const hash of ["", "#", null, undefined, "rule=waze", "#section"]) {
+    assert.deepEqual(core.readLink(hash, rules), {});
+  }
+  for (const time of ["", "06:59", "11:31", "24:00", "09:60", "9:15", "09:15:00", "x09:15",
+                      "09:15x", "09:15%0A", "%E6%97%A5%E6%9C%AC", "null"]) {
+    assert.deepEqual(core.readLink("#rule=habitual&time=" + time, rules), { rule: "habitual" }, time);
+  }
+  for (const rule of ["", "unknown", "__proto__", "Waze"]) {
+    assert.deepEqual(core.readLink("#rule=" + rule + "&time=09:15", rules), { time: 8100 }, rule);
+  }
+  assert.deepEqual(core.readLink("#rule=&time=", rules), {});
+});
+
+test("writeLink writes the displayed minute and readLink restores it", () => {
+  assert.equal(core.writeLink("habitual", 8130), "#rule=habitual&time=09:15");
+  for (const time of [0, 2700, 8100, 16200]) {
+    for (const rule of rules) {
+      assert.deepEqual(core.readLink(core.writeLink(rule, time), rules), { rule, time });
+    }
+  }
+});

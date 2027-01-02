@@ -14,6 +14,7 @@
 
   let data, edges, map, overlay, sc;
   let t = 2700, playing = !REDUCED_MOTION, speed = 60, last = performance.now();
+  let linksReady = false;
   let followId = null, followBearing = 0, speedBeforeFollow = null;
 
   function el(tag, className, text) {
@@ -184,6 +185,12 @@
     });
   }
 
+  function saveLink() {
+    if (!linksReady || !sc) return;
+    const hash = window.OrrCore.writeLink(sc.key, t);
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+  }
+
   function setScenario(key) {
     sc = data.scenarios.find((s) => s.key === key);
     document.querySelectorAll("#scenarios button").forEach((b) => {
@@ -206,6 +213,7 @@
       trips(sc);
       if (sc.tripById.has(followId)) showFollowCard(); else unfollow();
     }
+    saveLink();
   }
 
   function drawChart() {
@@ -251,9 +259,11 @@
   }
 
   function setPlaying(on) {
+    const paused = playing && !on;
     playing = on;
     $("play").textContent = on ? "❚❚" : "▶";
     $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+    if (paused) saveLink();
   }
 
   let lastHud = 0;
@@ -288,6 +298,7 @@
     $("play").onclick = togglePlay;
     $("scrub").max = String(data.meta.end_s);
     $("scrub").oninput = (e) => { t = Number(e.target.value); };
+    $("scrub").onchange = (e) => { t = Number(e.target.value); saveLink(); };
     $("speed").onchange = (e) => { speed = Number(e.target.value); };
     $("v-overview").onclick = () => setView("overview");
     $("v-top").onclick = () => setView("top");
@@ -382,8 +393,14 @@
     map.addControl(overlay);
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
+    const link = window.OrrCore.readLink(window.location.hash, data.scenarios.map((s) => s.key));
+    if (link.time !== undefined && link.time <= data.meta.end_s) {
+      t = link.time;
+      playing = false;
+    }
     wireControls();
-    setScenario("waze");
+    setScenario(link.rule !== undefined ? link.rule : "waze");
+    linksReady = true;
     $("loading").hidden = true;
     document.body.dataset.state = "ready";
     requestAnimationFrame(frame);

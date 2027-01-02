@@ -185,3 +185,47 @@ def test_simulation_label_is_visible_at_phone_and_desktop_widths(page):
         assert "not live traffic" in page.text_content("#sim-note")
     finally:
         page.set_viewport_size({"width": 1280, "height": 800})
+
+
+def test_links_open_and_follow_the_selected_rule_and_time(page, site_url):
+    def open_link(hash_text):
+        page.goto("about:blank")
+        page.goto(site_url + "index.html?test=1" + hash_text)
+        page.locator("body[data-state=ready]").wait_for(timeout=90_000)
+        page.wait_for_function("document.getElementById('clock').textContent.includes(':')")
+
+    def state():
+        return page.evaluate("""() => ({
+            rule: document.querySelector('#scenarios button[aria-pressed=true]').dataset.key,
+            clock: document.getElementById('clock').textContent,
+            play: document.getElementById('play').getAttribute('aria-label'),
+            hash: location.hash
+        })""")
+
+    open_link("#rule=habitual&time=09:15")
+    assert state() == {"rule": "habitual", "clock": "09:15", "play": "Play",
+                       "hash": "#rule=habitual&time=09:15"}
+
+    length = page.evaluate("history.length")
+    page.locator("#scenarios button[data-key=coordinated]").evaluate("(b) => b.click()")
+    assert state()["hash"] == "#rule=coordinated&time=09:15"
+    page.locator("#scrub").evaluate("""(slider) => {
+        slider.value = '3600';
+        slider.dispatchEvent(new Event('input', {bubbles: true}));
+    }""")
+    assert state()["hash"] == "#rule=coordinated&time=09:15"
+    page.locator("#scrub").dispatch_event("change")
+    assert state()["hash"] == "#rule=coordinated&time=08:00"
+
+    page.locator("#play").evaluate("(b) => b.click()")
+    assert state()["play"] == "Pause"
+    page.locator("#scrub").evaluate("(b) => { b.value = '3900'; b.dispatchEvent(new Event('input')); }")
+    page.locator("#play").evaluate("(b) => b.click()")
+    assert state()["hash"] == "#rule=coordinated&time=08:05"
+    assert page.evaluate("history.length") == length
+    assert page.evaluate("location.search") == "?test=1"
+
+    open_link("#rule=unknown&time=12:00")
+    assert state() == {"rule": "waze", "clock": "07:45", "play": "Play",
+                       "hash": "#rule=unknown&time=12:00"}
+    assert page.problems == []

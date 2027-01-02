@@ -37,6 +37,27 @@
     return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
   }
 
+  function readLink(hash, rules) {
+    // Missing results let the viewer keep its defaults. Each field is read independently.
+    const link = {};
+    if (typeof hash !== "string" || !hash.startsWith("#")) return link;
+    const params = new URLSearchParams(hash.slice(1));
+    const rule = params.get("rule"), time = params.get("time");
+    if (rule !== null && rules.includes(rule)) link.rule = rule;
+    if (time !== null) {
+      const m = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(time);
+      if (m) {
+        const minutes = Number(m[1]) * 60 + Number(m[2]);
+        if (minutes >= 7 * 60 && minutes <= 11 * 60 + 30) link.time = (minutes - 7 * 60) * 60;
+      }
+    }
+    return link;
+  }
+
+  function writeLink(rule, seconds) {
+    return "#rule=" + encodeURIComponent(rule) + "&time=" + clock(seconds, "07:00");
+  }
+
   function prepareEdges(e) {
     // Each link's points plus the fraction of its length reached at every point.
     return e.coords.map((c, i) => {
@@ -125,6 +146,6 @@
     return [...c, r >= 0.75 ? 150 : 220];
   }
 
-  return { ROAD, TRAIL, NO_DATA, decode, metres, bearing, clock, prepareEdges, prepareScenario,
+  return { ROAD, TRAIL, NO_DATA, decode, metres, bearing, clock, readLink, writeLink, prepareEdges, prepareScenario,
            tripColor, buildTrips, locate, roadColor };
 });
